@@ -19,8 +19,7 @@ def load_modules(model, path, backbone, expected_sha256=None):
     state = torch.load(path, map_location="cpu", weights_only=True)
     if hasattr(model.deformation_encoder, "output_scale") and state.get("method_revision") != "main-en-pdf-20261213":
         raise ValueError(
-            "Legacy checkpoint is incompatible with the current output heads and gates. "
-            "Use a checkpoint trained with the current architecture."
+            "Legacy checkpoint is incompatible. "
         )
     for name in MODULE_NAMES:
         if name not in state:
