@@ -136,4 +136,3 @@ magicdrag --help
 python -m pytest -q
 ```
 
-Full-backbone GPU training and inference have not yet been validated for the current implementation. Model weights and external dependencies remain subject to their respective licenses.
