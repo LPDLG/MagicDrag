@@ -54,8 +54,6 @@ The commands below assume that the implementation is placed in `code/` alongside
 | MagicDrag SDXL best checkpoint | [magicdrag_sdxl_best.pt](https://modelscope.cn/models/Dirry525/MagicDrag/resolve/master/checkpoints/magicdrag_sdxl_best.pt) |
 | MagicDrag FLUX Fill best checkpoint | [magicdrag_flux_fill_best.pt](https://modelscope.cn/models/Dirry525/MagicDrag/resolve/master/checkpoints/magicdrag_flux_fill_best.pt) |
 
-The published MagicDrag checkpoints use an earlier structure and are incompatible with the current implementation; retraining is required.
-
 ## Installation and downloads
 
 Use Python 3.10 or later and a PyTorch environment with CUDA support for GPU execution. Run the following commands from the repository root:
