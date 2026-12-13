@@ -1,0 +1,22 @@
+{
+  "sd15": {
+    "filename": "magicdrag_sd15_best.pt",
+    "sha256": "c63a108d81e179527ec011b525b3f824ac83c520001a2d19ef9d2329eaaa9d80",
+    "bytes": 103759057
+  },
+  "sd2": {
+    "filename": "magicdrag_sd2_best.pt",
+    "sha256": "efafc9bfcbe69d585a42839152963ff70647eb7ea5e984dc95cb19b388d2d887",
+    "bytes": 35364559
+  },
+  "sdxl": {
+    "filename": "magicdrag_sdxl_best.pt",
+    "sha256": "2f0d0308daf85f969934f76852d40819c966e44c5e2c95877fdafe8a53ffd77a",
+    "bytes": 32696283
+  },
+  "flux_fill": {
+    "filename": "magicdrag_flux_fill_best.pt",
+    "sha256": "4ad29efc8d1c23c5dbdfd06103c69e75ab4410beed62ee9e2863bbac195f3f1b",
+    "bytes": 45953897
+  }
+}

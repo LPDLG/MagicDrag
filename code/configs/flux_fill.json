@@ -1,0 +1,34 @@
+{
+  "backbone": "flux_fill",
+  "experiment": "E3",
+  "seed": 42,
+  "image_size": 512,
+  "steps": 20,
+  "family": "flux",
+  "guidance": 30.0,
+  "strength": null,
+  "kernel": 5,
+  "inference_dtype": "float16",
+  "variant": null,
+  "lcm": false,
+  "warp_order": "warp_then_resize",
+  "checkpoint": "../MagicDrag_runs/flux_fill_train/checkpoints/best.pt",
+  "checkpoint_sha256": null,
+  "training": {
+    "epochs": 800,
+    "batch_size": 3,
+    "microbatch_size": 3,
+    "checkpoint_every": 10,
+    "gradient_checkpointing": true,
+    "dtype": "float32"
+  },
+  "flux_injection_layers": [
+    "transformer_blocks.0",
+    "transformer_blocks.9",
+    "transformer_blocks.18",
+    "single_transformer_blocks.0",
+    "single_transformer_blocks.18",
+    "single_transformer_blocks.37"
+  ],
+  "evaluation_dtype": "float32"
+}

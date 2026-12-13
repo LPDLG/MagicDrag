@@ -1,0 +1,26 @@
+{
+  "backbone": "sdxl",
+  "experiment": "E2",
+  "seed": 42,
+  "image_size": 512,
+  "steps": 16,
+  "family": "sdxl",
+  "guidance": 8.0,
+  "strength": 0.99,
+  "kernel": 5,
+  "inference_dtype": "float16",
+  "variant": null,
+  "lcm": false,
+  "warp_order": "warp_then_resize",
+  "checkpoint": "../MagicDrag_runs/sdxl_train/checkpoints/best.pt",
+  "checkpoint_sha256": null,
+  "training": {
+    "epochs": 800,
+    "batch_size": 3,
+    "microbatch_size": 3,
+    "checkpoint_every": 10,
+    "gradient_checkpointing": true,
+    "dtype": "float32"
+  },
+  "evaluation_dtype": "float32"
+}

@@ -1,0 +1,27 @@
+{
+  "backbone": "sd15",
+  "experiment": "N0",
+  "seed": 42,
+  "image_size": 512,
+  "steps": 8,
+  "family": "sd15",
+  "guidance": 1.0,
+  "strength": 1.0,
+  "kernel": 5,
+  "inference_dtype": "float16",
+  "variant": null,
+  "lcm": true,
+  "warp_order": "resize_then_warp",
+  "checkpoint": "../MagicDrag_runs/sd15_train/checkpoints/best.pt",
+  "checkpoint_sha256": null,
+  "training": {
+    "epochs": 800,
+    "batch_size": 3,
+    "microbatch_size": 3,
+    "checkpoint_every": 10,
+    "gradient_checkpointing": true,
+    "dtype": "float32"
+  },
+  "method_revision": "main-en-pdf-20261213",
+  "evaluation_dtype": "float32"
+}

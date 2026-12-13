@@ -1,0 +1,86 @@
+{
+  "magicdrag": {
+    "repo": "Dirry525/MagicDrag",
+    "revision": "master",
+    "sd15": [
+      "base_models/sd15_inpainting/*",
+      "auxiliary/lcm_lora_sd15/*",
+      "auxiliary/taesd/*"
+    ],
+    "weights": [
+      "checkpoints/magicdrag_sd15_best.pt",
+      "checkpoints/magicdrag_sd2_best.pt",
+      "checkpoints/magicdrag_sdxl_best.pt",
+      "checkpoints/magicdrag_flux_fill_best.pt"
+    ]
+  },
+  "sd2": {
+    "repo": "sd2-community/stable-diffusion-2-inpainting",
+    "revision": "5f74973cbb64c8568780732c17f43eb269d63a0d",
+    "patterns": [
+      "model_index.json",
+      "scheduler/*",
+      "tokenizer/*",
+      "tokenizer_2/*",
+      "feature_extractor/*",
+      "text_encoder/*.json",
+      "text_encoder/*.safetensors",
+      "text_encoder_2/*.json",
+      "text_encoder_2/*.safetensors",
+      "unet/*.json",
+      "unet/*.safetensors",
+      "vae/*.json",
+      "vae/*.safetensors",
+      "transformer/*.json",
+      "transformer/*.safetensors",
+      "README.md",
+      "LICENSE*"
+    ]
+  },
+  "sdxl": {
+    "repo": "diffusers/stable-diffusion-xl-1.0-inpainting-0.1",
+    "revision": "115134f363124c53c7d878647567d04daf26e41e",
+    "patterns": [
+      "model_index.json",
+      "scheduler/*",
+      "tokenizer/*",
+      "tokenizer_2/*",
+      "feature_extractor/*",
+      "text_encoder/*.json",
+      "text_encoder/*.safetensors",
+      "text_encoder_2/*.json",
+      "text_encoder_2/*.safetensors",
+      "unet/*.json",
+      "unet/*.safetensors",
+      "vae/*.json",
+      "vae/*.safetensors",
+      "transformer/*.json",
+      "transformer/*.safetensors",
+      "README.md",
+      "LICENSE*"
+    ]
+  },
+  "flux_fill": {
+    "repo": "black-forest-labs/FLUX.1-Fill-dev",
+    "revision": "7326a96224b2513681b5d97281c83af967926bb6",
+    "patterns": [
+      "model_index.json",
+      "scheduler/*",
+      "tokenizer/*",
+      "tokenizer_2/*",
+      "feature_extractor/*",
+      "text_encoder/*.json",
+      "text_encoder/*.safetensors",
+      "text_encoder_2/*.json",
+      "text_encoder_2/*.safetensors",
+      "unet/*.json",
+      "unet/*.safetensors",
+      "vae/*.json",
+      "vae/*.safetensors",
+      "transformer/*.json",
+      "transformer/*.safetensors",
+      "README.md",
+      "LICENSE*"
+    ]
+  }
+}
