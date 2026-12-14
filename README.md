@@ -75,7 +75,7 @@ bash sh/02_native.sh
 bash sh/03_weights.sh
 ```
 
-Files are saved to `../MagicDrag_models`, with separate `base_models/`, `auxiliary/`, and `checkpoints/` directories. Successful downloads update model locations and `legacy_checkpoints` archive paths in `paths.local.json`, without replacing the current-model `checkpoints` paths. The four archived MagicDrag checkpoints are checked against their recorded SHA-256 hashes.
+Files are saved to `../MagicDrag_models`, with separate `base_models/`, `auxiliary/`, and `checkpoints/` directories. Successful downloads update model locations and `checkpoints` paths in `paths.local.json`. The four MagicDrag checkpoints are checked against their recorded SHA-256 hashes.
 
 To change the storage location, use `--model-root /path/to/MagicDrag_models` consistently for all download steps. On Windows PowerShell, use `python sh/download.py --only all` instead of the Bash command.
 
