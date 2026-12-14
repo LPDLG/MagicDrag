@@ -4,7 +4,7 @@ from .components.injection import UNetFeatureInjector
 
 
 class FluxFeatureInjector(UNetFeatureInjector):
-
+    
 
     def __init__(self, transformer, selections, cond_dim=64):
         self.selections = selections

@@ -25,11 +25,6 @@ class MagicDragObjective:
             return 0.0
         return float(self.ablation.deform_guidance_scale)
 
-    def _effective_deform_hook_strength(self) -> float:
-        if not self.ablation.use_deformation_encoder or not self.ablation.use_deform_hook:
-            return 0.0
-        return float(self.ablation.deform_guidance_scale)
-
     def _effective_boundary_fusion_strength(self) -> float:
         if not self.ablation.use_boundary_latent_fusion:
             return 0.0
@@ -38,15 +33,12 @@ class MagicDragObjective:
     def _effective_boundary_hook_strength(self) -> float:
         if not self.ablation.use_boundary_hook:
             return 0.0
-        return 0.75 * float(self.ablation.boundary_fusion_strength)
+        return float(self.ablation.boundary_hook_strength)
 
     def _effective_preserve_strength(self) -> float:
         if not self.ablation.use_preserve_mechanism:
             return 0.0
-        strength = float(self.ablation.soft_preserve_strength)
-        if not 0.0 <= strength <= 1.0:
-            raise ValueError("Manuscript preservation strength must lie in [0, 1]")
-        return strength
+        return float(self.ablation.soft_preserve_strength)
 
     def _align_boundary_inputs(
         self,
@@ -71,6 +63,7 @@ class MagicDragObjective:
         self.unet_injector = self.unet_injector.to(device=self.device, dtype=dtype)
         self.prompt_embeds = self.prompt_embeds.to(device=self.device, dtype=dtype)
         self.dtype = dtype
+        print(f"Evaluation dtype: {dtype}")
 
     def _build_batch_guidance(
         self,
@@ -90,51 +83,59 @@ class MagicDragObjective:
         for idx in range(batch_size):
             num_points = int(point_counts[idx])
             sample_mask = mask[idx : idx + 1]
-            source = handle_points[idx, :num_points]
-            target = target_points[idx, :num_points]
-            prior_source, prior_target = source, target
-            deform_source, deform_target = apply_point_ablation(
-                source,
-                target,
-                self.ablation,
-                image_size=height,
-            )
-            deform_arr = compute_dense_deformation_field(
-                deform_source, deform_target, (height, width)
-            )
-            if (
-                self.ablation.zero_deformation
-                or not self.ablation.use_deformation_encoder
-            ):
-                deform_arr = np.zeros_like(deform_arr)
-            deform_tensor = (
-                torch.from_numpy(deform_arr)
-                .permute(2, 0, 1)
-                .unsqueeze(0)
-                .to(device=self.device, dtype=self.dtype)
-            )
-            drag_prior = compute_drag_soft_region_prior(
-                prior_source,
-                prior_target,
-                sample_mask[0, 0].detach().cpu().numpy(),
-                (height, width),
-            )
-            region_prior = drag_prior.soft_region.to(
-                device=self.device, dtype=self.dtype
-            )
-            path_prior = drag_prior.path_heatmap.to(
-                device=self.device, dtype=self.dtype
-            )
-            boundary_prior = drag_prior.soft_boundary.to(
-                device=self.device, dtype=self.dtype
-            )
-            region_prior, path_prior, boundary_prior = apply_prior_ablation(
-                sample_mask,
-                region_prior,
-                path_prior,
-                boundary_prior,
-                self.ablation,
-            )
+            if num_points <= 0:
+                deform_tensor = torch.zeros(
+                    (1, 2, height, width), device=self.device, dtype=self.dtype
+                )
+                region_prior = sample_mask.clone()
+                path_prior = torch.zeros_like(sample_mask)
+                boundary_prior = torch.zeros_like(sample_mask)
+            else:
+                source = handle_points[idx, :num_points]
+                target = target_points[idx, :num_points]
+                prior_source, prior_target = source, target
+                deform_source, deform_target = apply_point_ablation(
+                    source,
+                    target,
+                    self.ablation,
+                    image_size=height,
+                )
+                deform_arr = compute_dense_deformation_field(
+                    deform_source, deform_target, (height, width)
+                )
+                if (
+                    self.ablation.zero_deformation
+                    or not self.ablation.use_deformation_encoder
+                ):
+                    deform_arr = np.zeros_like(deform_arr)
+                deform_tensor = (
+                    torch.from_numpy(deform_arr)
+                    .permute(2, 0, 1)
+                    .unsqueeze(0)
+                    .to(device=self.device, dtype=self.dtype)
+                )
+                drag_prior = compute_drag_soft_region_prior(
+                    prior_source,
+                    prior_target,
+                    sample_mask[0, 0].detach().cpu().numpy(),
+                    (height, width),
+                )
+                region_prior = drag_prior.soft_region.to(
+                    device=self.device, dtype=self.dtype
+                )
+                path_prior = drag_prior.path_heatmap.to(
+                    device=self.device, dtype=self.dtype
+                )
+                boundary_prior = drag_prior.soft_boundary.to(
+                    device=self.device, dtype=self.dtype
+                )
+                region_prior, path_prior, boundary_prior = apply_prior_ablation(
+                    sample_mask,
+                    region_prior,
+                    path_prior,
+                    boundary_prior,
+                    self.ablation,
+                )
 
             deform_list.append(deform_tensor)
             region_list.append(region_prior)
@@ -198,28 +199,47 @@ class MagicDragObjective:
     def _apply_deformation_guidance(
         self,
         noise_pred: torch.Tensor,
-        deform_condition: Dict[str, Any],
+        deform_condition: Dict[str, List[torch.Tensor]],
         scale: float,
     ) -> torch.Tensor:
         if scale <= 0:
             return noise_pred
+        best_index = 0
+        best_score = None
+        for i, feature in enumerate(deform_condition["scales"]):
+            fh, fw = feature.shape[-2:]
+            th, tw = noise_pred.shape[-2:]
+            score = abs(np.log((th + 1e-6) / (fh + 1e-6))) + abs(
+                np.log((tw + 1e-6) / (fw + 1e-6))
+            )
+            if best_score is None or score < best_score:
+                best_score = score
+                best_index = i
 
-        scale_map = deform_condition["scales"][0]
-        shift_map = deform_condition["shifts"][0]
-        if scale_map.shape[1] != noise_pred.shape[1]:
-            raise ValueError("Output correction heads must match latent channels")
-        scale_map = F.interpolate(scale_map, size=noise_pred.shape[-2:], mode="bilinear", align_corners=False)
-        shift_map = F.interpolate(shift_map, size=noise_pred.shape[-2:], mode="bilinear", align_corners=False)
-        gain = deform_condition["output_gain"]
-        return noise_pred * (1.0 + float(scale) * gain * scale_map) + float(scale) * gain * shift_map
+        scale_map = deform_condition["scales"][best_index]
+        shift_map = deform_condition["shifts"][best_index]
+        scale_map = F.interpolate(
+            scale_map, size=noise_pred.shape[-2:], mode="bilinear", align_corners=False
+        )
+        shift_map = F.interpolate(
+            shift_map, size=noise_pred.shape[-2:], mode="bilinear", align_corners=False
+        )
 
-    def _boundary_noise_level(self, timesteps, latent):
-        alpha = self.noise_scheduler.alphas_cumprod.to(latent)[timesteps].reshape(-1, 1, 1, 1)
-        return (1.0 - alpha).clamp(min=0).sqrt()
+        if scale_map.shape[1] < noise_pred.shape[1]:
+            pad = noise_pred.shape[1] - scale_map.shape[1]
+            scale_map = F.pad(scale_map, (0, 0, 0, 0, 0, pad))
+            shift_map = F.pad(shift_map, (0, 0, 0, 0, 0, pad))
+        elif scale_map.shape[1] > noise_pred.shape[1]:
+            scale_map = scale_map[:, : noise_pred.shape[1]]
+            shift_map = shift_map[:, : noise_pred.shape[1]]
 
-    def _training_prediction_target(self, noise, target, timesteps):
-
-        return noise
+        scale_map = torch.tanh(scale_map)
+        shift_map = torch.tanh(shift_map)
+        gate = torch.sigmoid(torch.mean(torch.abs(scale_map), dim=(2, 3), keepdim=True))
+        return (
+            noise_pred * (1.0 + 0.50 * float(scale) * gate * scale_map)
+            + 0.50 * float(scale) * shift_map
+        )
 
     def _predict_x0(
         self,
@@ -315,7 +335,7 @@ class MagicDragObjective:
             target_lap = self._laplacian_response(cur_target)
             total = total + self._masked_smooth_l1(pred_lap, target_lap, cur_weight)
             valid_levels += 1
-            if valid_levels == levels or min(cur_pred.shape[-2:]) < 2:
+            if min(cur_pred.shape[-2:]) <= 32:
                 break
             cur_pred = F.avg_pool2d(cur_pred, kernel_size=2, stride=2)
             cur_target = F.avg_pool2d(cur_target, kernel_size=2, stride=2)
@@ -327,7 +347,7 @@ class MagicDragObjective:
         self, batch: Dict[str, torch.Tensor]
     ) -> Tuple[torch.Tensor, Dict[str, float]]:
         original = batch["original_image"].to(device=self.device, dtype=self.dtype)
-        reference = batch["reference_image"].to(
+        reference = batch.get("reference_image", batch["original_image"]).to(
             device=self.device,
             dtype=self.dtype,
         )
@@ -350,6 +370,7 @@ class MagicDragObjective:
         batch_size, _, height, width = original.shape
         latent_h, latent_w = height // 8, width // 8
 
+        original_latent = self.encode_image(original)
         reference_latent = self.encode_image(reference)
         warped_latent = self.encode_image(warped)
         mask_latent = F.interpolate(
@@ -374,8 +395,9 @@ class MagicDragObjective:
             align_corners=False,
         )
 
-
-        target_latent = reference_latent * mask_latent + warped_latent * (1.0 - mask_latent)
+        
+        
+        target_latent = reference_latent
 
         timesteps = torch.randint(
             0,
@@ -477,7 +499,13 @@ class MagicDragObjective:
                 boundary_mask,
                 gradient_weight,
                 fusion_strength=boundary_fusion_strength,
-                noise_level=self._boundary_noise_level(timesteps, noisy_latent),
+            )
+
+        preserve_strength = self._effective_preserve_strength()
+        if preserve_strength > 0:
+            preserve_mask = (1.0 - mask_latent).pow(2.0) * preserve_strength
+            current_latent = (
+                current_latent * (1.0 - preserve_mask) + warped_latent * preserve_mask
             )
 
         masked_warped = (warped * 2.0 - 1.0) * (1.0 - edit_mask)
@@ -499,7 +527,9 @@ class MagicDragObjective:
             boundary_weights=boundary_weights
             if self.ablation.use_boundary_hook
             else None,
-            deform_strength=self._effective_deform_hook_strength(),
+            deform_strength=deform_guidance_scale
+            if self.ablation.use_deform_hook
+            else 0.0,
             boundary_strength=boundary_hook_strength,
         )
         try:
@@ -519,8 +549,10 @@ class MagicDragObjective:
                 scale=deform_guidance_scale,
             )
 
-        epsilon_target = self._training_prediction_target(noise, target_latent, timesteps)
-        pred_x0 = self._predict_x0(noisy_latent, noise_pred, timesteps)
+        epsilon_target = self._compute_epsilon_target(
+            current_latent, target_latent, timesteps
+        )
+        pred_x0 = self._predict_x0(current_latent, noise_pred, timesteps)
 
         losses: Dict[str, torch.Tensor] = {}
         losses["noise"] = F.smooth_l1_loss(noise_pred, epsilon_target)
@@ -543,7 +575,7 @@ class MagicDragObjective:
             pred_x0, target_latent, path_prior_latent
         )
         losses["preserve"] = self._masked_smooth_l1(
-            pred_x0, target_latent, 1.0 - mask_latent
+            pred_x0, original_latent, 1.0 - mask_latent
         )
 
         continuity_weight = torch.clamp(

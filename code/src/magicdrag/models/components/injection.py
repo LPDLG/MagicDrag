@@ -38,9 +38,9 @@ class FeatureInjectionAdapter(nn.Module):
         out = hidden
         if deform_context is not None and deform_strength > 0:
             scale = torch.tanh(self.deform_scale(deform_context))
-            shift = torch.tanh(self.deform_shift(deform_context))
-            gain = torch.sigmoid(
-                self.deform_gain.to(dtype=hidden.dtype, device=hidden.device)
+            shift = self.deform_shift(deform_context)
+            gain = torch.clamp(
+                self.deform_gain.to(dtype=hidden.dtype, device=hidden.device), 0.0, 2.0
             )
             out = (
                 out * (1.0 + gain * float(deform_strength) * scale)
@@ -48,21 +48,23 @@ class FeatureInjectionAdapter(nn.Module):
             )
 
         if boundary_context is not None and boundary_strength > 0:
-            delta = torch.tanh(self.boundary_delta(boundary_context))
+            delta = self.boundary_delta(boundary_context)
             gate = torch.sigmoid(self.boundary_gate(boundary_context))
             if boundary_weight is None:
                 weight = 1.0
             else:
                 weight = boundary_weight
-            gain = torch.sigmoid(
-                self.boundary_gain.to(dtype=hidden.dtype, device=hidden.device)
+            gain = torch.clamp(
+                self.boundary_gain.to(dtype=hidden.dtype, device=hidden.device),
+                0.0,
+                2.0,
             )
             out = out + gain * float(boundary_strength) * gate * weight * delta
         return out
 
 
 class UNetFeatureInjector(nn.Module):
-
+    
 
     def __init__(self, unet: nn.Module, cond_dim: int = 64):
         super().__init__()

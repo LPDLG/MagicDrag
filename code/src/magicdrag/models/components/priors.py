@@ -204,7 +204,10 @@ def refine_mask_with_drag_prior(
     refined_boundary = boundary_mask
     refined_weight = gradient_weight
 
-
+    if region_prior_latent is not None:
+        refined_mask = torch.clamp(
+            torch.maximum(refined_mask, 0.60 * region_prior_latent), 0.0, 1.0
+        )
     if boundary_prior_latent is not None:
         refined_boundary = torch.clamp(
             torch.maximum(refined_boundary, boundary_prior_latent), 0.0, 1.0

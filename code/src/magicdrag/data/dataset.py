@@ -14,9 +14,6 @@ from ..models.components import (
     compute_drag_soft_region_prior,
 )
 
-_BI_WARP_IMPORT_ERROR = None
-
-
 def _copy_point_patches(
     image: np.ndarray,
     handle_points: np.ndarray,
@@ -50,7 +47,7 @@ def _warp_image_with_bi_warp(
     allow_point_patch_fallback: bool = False,
 ) -> Tuple[np.ndarray, np.ndarray]:
     if bi_warp is None:
-        message = f"bi_warp is unavailable; formal ablation data construction cannot match train_enhanced.py: {_BI_WARP_IMPORT_ERROR}"
+        message = "bi_warp is unavailable"
         if allow_point_patch_fallback:
             print(f"[Warning] {message}; using point-patch fallback for {sample_dir}")
             return _copy_point_patches(
@@ -91,9 +88,7 @@ def _warp_image_with_bi_warp(
             return _copy_point_patches(
                 image, fallback_handle_points, fallback_target_points
             ), region_mask
-        raise RuntimeError(
-            f"bi_warp failed for {sample_dir}; refusing an image-copy fallback"
-        ) from exc
+        raise RuntimeError(f"bi_warp failed for {sample_dir}: {exc}") from exc
 
 
 def _resize_rgb(image: np.ndarray, image_size: int) -> np.ndarray:
@@ -364,7 +359,7 @@ class DragPaintDataset(Dataset):
 
     def __getitem__(self, key):
         epoch, index = key if isinstance(key, tuple) else (0, key)
-
+        
         seed = int.from_bytes(
             hashlib.sha256(f"{self.seed}:{epoch}:{index}".encode()).digest()[:4], "big"
         )

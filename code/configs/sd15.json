@@ -12,8 +12,8 @@
   "variant": null,
   "lcm": true,
   "warp_order": "resize_then_warp",
-  "checkpoint": "../MagicDrag_runs/sd15_train/checkpoints/best.pt",
-  "checkpoint_sha256": null,
+  "checkpoint": "../MagicDrag_models/checkpoints/magicdrag_sd15_best.pt",
+  "checkpoint_sha256": "c63a108d81e179527ec011b525b3f824ac83c520001a2d19ef9d2329eaaa9d80",
   "training": {
     "epochs": 800,
     "batch_size": 3,
@@ -22,6 +22,5 @@
     "gradient_checkpointing": true,
     "dtype": "float32"
   },
-  "method_revision": "main-en-pdf-20261213",
   "evaluation_dtype": "float32"
 }

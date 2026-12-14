@@ -108,7 +108,7 @@ def evaluate(cfg, run, device, resources, pixel_only=False):
             raise ValueError("Missing committed inference images")
         metrics = run / "metrics"
         metrics.mkdir(exist_ok=True)
-
+        
         protocol = dict(
             run_id=manifest["run_id"],
             sources=source_identity(),
@@ -117,7 +117,7 @@ def evaluate(cfg, run, device, resources, pixel_only=False):
             reference="result.png",
             md_reference="original_image.png",
             md_protocol=dict(
-                timestep=261, up_ft_index=1, ensemble_size=8, seed=42, dtype=cfg.get("evaluation_dtype", "float32")
+                timestep=261, up_ft_index=1, ensemble_size=8, seed=42, dtype="auto"
             ),
             lpips_size=224,
             regions="fixed full-model 512 grid, resize before warp",
@@ -148,7 +148,7 @@ def evaluate(cfg, run, device, resources, pixel_only=False):
                     or r["prediction_sha256"] != images[e["id"]]["image_sha256"]
                 ):
                     raise ValueError("Stale metric commit")
-
+                
                 if r["md_status"] != "error":
                     rows[e["id"]] = r
                     continue
@@ -158,14 +158,14 @@ def evaluate(cfg, run, device, resources, pixel_only=False):
             import lpips
             from .md import DiftMeanDistanceComputer
 
-
+            
             lpips_model = (
                 lpips.LPIPS(net="alex", pnet_rand=True).to(device).float().eval()
             )
             alex = torch.load(
                 cfg["paths"]["alexnet"], map_location="cpu", weights_only=True
             )
-
+            
             mapping = [
                 (lpips_model.net.slice1, [0, 1]),
                 (lpips_model.net.slice2, [2, 3, 4]),
@@ -183,7 +183,7 @@ def evaluate(cfg, run, device, resources, pixel_only=False):
             md = DiftMeanDistanceComputer(
                 cfg["paths"]["md_model"],
                 device=device,
-                dtype_name=cfg.get("evaluation_dtype", "float32"),
+                dtype_name="auto",
                 timestep=261,
                 up_ft_index=1,
                 ensemble_size=8,

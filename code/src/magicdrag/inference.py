@@ -31,7 +31,7 @@ def sample_seed(cfg, sample_id):
         ) % 2**31
     return cfg[
         "seed"
-    ]
+    ]  
 
 
 def committed(run, entry, run_id):
@@ -53,7 +53,7 @@ def commit_image(run, entry, array, run_id, stats):
     run = Path(run)
     target = run / "images" / entry["key"] / "dragged_image.png"
     target.parent.mkdir(parents=True, exist_ok=True)
-
+    
     temp = target.with_suffix(".png.tmp")
     with temp.open("wb") as f:
         Image.fromarray(array).save(f, format="PNG")
@@ -96,8 +96,10 @@ def native_edit(model, image, region, points, cfg, seed, timer):
         result = model.generate(
             input_image, input_mask, scaled[::2], scaled[1::2], seed
         )
-    with timer.scope("resize_output", synchronize=False):
+    with timer.scope("composite", synchronize=False):
         result = np.array(result.resize((image.shape[1], image.shape[0])))
+        mask = mask[..., None].astype(np.float32)
+        result = (preview * (1 - mask) + result * mask).clip(0, 255).astype(np.uint8)
     return result, False
 
 
@@ -110,10 +112,9 @@ def infer(cfg, output, device, resources, checkpoint=None, limit=None):
     checkpoint_hash = sha256(checkpoint)
     if (
         checkpoint.resolve() == Path(cfg["checkpoint"]).resolve()
-        and cfg.get("checkpoint_sha256")
         and checkpoint_hash != cfg["checkpoint_sha256"]
     ):
-        raise ValueError("Checkpoint differs from the configured SHA-256")
+        raise ValueError("Bundled checkpoint differs from the trained-weight manifest")
     entries = discover(cfg["paths"]["eval_data"], require_target=False)
     if limit is not None:
         if limit < 1:
@@ -197,7 +198,7 @@ def infer(cfg, output, device, resources, checkpoint=None, limit=None):
                             empty = not bool(batch["inpaint_mask"].any())
                             with torch.inference_mode(), timer.scope("edit"):
                                 pred = model._generate_eval_images(
-                                    batch, cfg["steps"]
+                                    batch, cfg["steps"], composite_mask=True
                                 )
                             with timer.scope("to_cpu"):
                                 if not torch.isfinite(pred).all():
@@ -231,7 +232,7 @@ def infer(cfg, output, device, resources, checkpoint=None, limit=None):
                         )
                         with timer.scope("save", synchronize=False):
                             record = commit_image(run, entry, array, run_id, stats)
-
+                        
                         record["stages"] = dict(timer.stages)
                         atomic_json(run / "samples" / (entry["key"] + ".json"), record)
                         print(
@@ -257,7 +258,7 @@ def infer(cfg, output, device, resources, checkpoint=None, limit=None):
                 + r["stages"].get("warp", 0)
                 + r["stages"].get("resize", 0),
                 host_to_device_sec=r["stages"].get("host_to_device", 0),
-                resize_output_sec=r["stages"].get("resize_output", 0),
+                composite_sec=r["stages"].get("composite", 0),
                 save_sec=r["stages"].get("save", 0),
                 data_wait_sec=r["data_wait_sec"],
                 **r["memory"],

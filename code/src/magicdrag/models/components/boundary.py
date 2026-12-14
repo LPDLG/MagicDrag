@@ -143,7 +143,6 @@ class BoundaryLatentFusion(nn.Module):
         boundary_mask: torch.Tensor,
         gradient_weight: torch.Tensor,
         fusion_strength: float = 0.5,
-        noise_level=1.0,
     ) -> torch.Tensor:
         target_dtype = noisy_latent.dtype
         image_latent = image_latent.to(dtype=target_dtype, device=noisy_latent.device)
@@ -159,9 +158,9 @@ class BoundaryLatentFusion(nn.Module):
         fusion_input = torch.cat(
             [boundary_features, noisy_latent, image_latent * boundary_mask], dim=1
         )
-        fusion_delta = torch.tanh(self.fusion_net(fusion_input))
+        fusion_delta = self.fusion_net(fusion_input)
 
         effective_weight = gradient_weight * attention * float(fusion_strength)
-        gain = torch.sigmoid(self.residual_gain.to(dtype=target_dtype))
-        fused_latent = noisy_latent + noise_level * gain * effective_weight * fusion_delta
+        gain = torch.clamp(self.residual_gain.to(dtype=target_dtype), 0.0, 2.0)
+        fused_latent = noisy_latent + gain * effective_weight * fusion_delta
         return fused_latent

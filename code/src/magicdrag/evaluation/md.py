@@ -127,7 +127,7 @@ class DiftMeanDistanceComputer:
         self,
         model_path: str = DEFAULT_MODEL_PATH,
         device: str = "cuda",
-        dtype_name: str = "float32",
+        dtype_name: str = "auto",
         timestep: int = DEFAULT_TIMESTEP,
         up_ft_index: int = DEFAULT_UP_FT_INDEX,
         ensemble_size: int = DEFAULT_ENSEMBLE_SIZE,
@@ -165,7 +165,9 @@ class DiftMeanDistanceComputer:
             )
         self.torch = torch
         self.functional = functional
-        if self.dtype_name == "float16":
+        if self.dtype_name == "float16" or (
+            self.dtype_name == "auto" and self.device_name.startswith("cuda")
+        ):
             self.dtype = torch.float16
         elif self.dtype_name == "bfloat16":
             self.dtype = torch.bfloat16

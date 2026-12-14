@@ -123,7 +123,8 @@ class RegionMetrics:
             self._resize_eval_weight(soft_boundary, target_size), 0.0, 1.0
         )
 
-
+        
+        
         edit = soft_region
         boundary = soft_boundary
         outside = torch.clamp(1.0 - edit, 0.0, 1.0)

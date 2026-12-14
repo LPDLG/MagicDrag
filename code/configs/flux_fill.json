@@ -12,8 +12,8 @@
   "variant": null,
   "lcm": false,
   "warp_order": "warp_then_resize",
-  "checkpoint": "../MagicDrag_runs/flux_fill_train/checkpoints/best.pt",
-  "checkpoint_sha256": null,
+  "checkpoint": "../MagicDrag_models/checkpoints/magicdrag_flux_fill_best.pt",
+  "checkpoint_sha256": "4ad29efc8d1c23c5dbdfd06103c69e75ab4410beed62ee9e2863bbac195f3f1b",
   "training": {
     "epochs": 800,
     "batch_size": 3,

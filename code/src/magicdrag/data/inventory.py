@@ -65,7 +65,7 @@ def discover(root, require_target=True):
 def load_raw(entry):
     start = perf_counter()
     path = Path(entry["path"])
-
+    
     image = np.array(Image.open(path / "original_image.png").convert("RGB"))
     with (path / "meta_data_i4p.pkl").open("rb") as f:
         meta = pickle.load(f)

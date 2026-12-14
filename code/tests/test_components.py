@@ -26,7 +26,7 @@ def test_conditioning_survives_gradient_recomputation():
     injector.set_active([context], None, None, 1.0, 0.0)
     injector.retain_for_backward = True
     y = checkpoint(block, x, use_reentrant=False)
-    injector.clear_active()
+    injector.clear_active()  
     assert injector._active is not None
     y.square().mean().backward()
     assert context.grad.abs().sum() > 0

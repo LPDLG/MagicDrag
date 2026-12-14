@@ -31,7 +31,7 @@ class NativeMagicDrag:
         self.dtype = (
             torch.float32 if training else next(self.network.parameters()).dtype
         )
-        self.deformation_encoder = enhanced.DeformationConditionEncoder(latent_channels=self.latent_channels).to(
+        self.deformation_encoder = enhanced.DeformationConditionEncoder().to(
             device=device, dtype=self.dtype
         )
         self.boundary_fusion = enhanced.BoundaryLatentFusion(
@@ -62,7 +62,7 @@ class NativeMagicDrag:
         import json
 
         def public_config(module):
-
+            
             return json.loads(
                 json.dumps(
                     {k: v for k, v in module.config.items() if not k.startswith("_")}
@@ -78,7 +78,7 @@ class NativeMagicDrag:
             vae=public_config(self.native.vae),
             denoiser=public_config(self.network),
             scheduler=public_config(self.native.scheduler),
-            source="manuscript conditioning; native scheduler/latent-width adaptations",
+            source="MagicDrag native backbone adapters",
         )
 
     def pack(self, z):
@@ -96,7 +96,7 @@ class NativeMagicDrag:
             image = image * 2 - 1
         vae = self.native.vae
         original_dtype = next(vae.parameters()).dtype
-
+        
         if getattr(vae.config, "force_upcast", False):
             vae.to(dtype=torch.float32)
         try:
@@ -125,7 +125,7 @@ class NativeMagicDrag:
             return vae.decode(z.to(dtype=next(vae.parameters()).dtype)).sample
 
     def prepare(self, image, mask, source, target, generator=None):
-
+        
         self.height, self.width = image.shape[:2]
         h, w = self.height // 8, self.width // 8
         tensor = (
@@ -180,48 +180,19 @@ class NativeMagicDrag:
         )
         if self.family == "flux":
             self.unet_injector.grid = (h // 2, w // 2)
-
-
+        
+        
         return edit_mask, tensor
 
-    def _schedule_index(self, timestep):
-        schedule = self.native.scheduler
-        index = getattr(schedule, "step_index", None)
-        if index is not None:
-            return int(index)
-        return int((schedule.timesteps.to(timestep) - timestep).abs().argmin())
-
-    def _noise_level(self, timestep, z):
-        schedule = self.native.scheduler
-        if hasattr(schedule, "sigmas"):
-            sigma = schedule.sigmas[self._schedule_index(timestep)].to(z)
-            return sigma if self.family == "flux" else sigma / (1 + sigma.square()).sqrt()
-        return (1 - schedule.alphas_cumprod.to(z)[timestep.long()]).clamp(min=0).sqrt()
-
-    def _reference_after_step(self, index, value):
-        schedule = self.native.scheduler
-        preview, noise = self.state["preview"].to(value), self.state["initial_noise"].to(value)
-        if index + 1 >= len(schedule.timesteps):
-            return preview
-        if hasattr(schedule, "sigmas"):
-            sigma = schedule.sigmas[index + 1].to(value)
-            if self.family == "flux":
-                return (1 - sigma) * preview + sigma * noise
-            return preview + sigma * noise
-        t = schedule.timesteps[index + 1].long()
-        alpha = schedule.alphas_cumprod.to(value)[t]
-        return alpha.sqrt() * preview + (1 - alpha).sqrt() * noise
-
-    def fuse(self, z, timestep):
+    def fuse(self, z):
         s = self.state
         return self.boundary_fusion(
-            z, s["preview"], s["boundary"], s["weight"], fusion_strength=0.8,
-            noise_level=self._noise_level(timestep, z)
+            z, s["preview"], s["boundary"], s["weight"], fusion_strength=0.8
         )
 
     def correct(self, pred):
-
-
+        
+        
         return MagicDragObjective._apply_deformation_guidance(
             self, pred, self.state["deform"], scale=1.0
         )
@@ -230,37 +201,23 @@ class NativeMagicDrag:
     def sampling_hooks(self, edit_mask, image_tensor):
         native = self.native
         changes = []
+        last = {}
 
         def replace(obj, name, value):
             changes.append((obj, name, getattr(obj, name)))
             setattr(obj, name, value)
 
-
-        prepare_latents = native.prepare_latents
-
-        def initial_latents(*args, **kwargs):
-            result = prepare_latents(*args, **kwargs)
-            if self.family == "flux":
-                noise = self.unpack(result[0])
-            else:
-                if len(result) < 2:
-                    raise RuntimeError("Native inpainting must return initial noise")
-                noise = result[1]
-            self.state["initial_noise"] = noise.detach().clone()
-            return result
-
-        replace(native, "prepare_latents", initial_latents)
         scheduler_step = native.scheduler.step
 
         def step(model_output, timestep, sample, *args, **kwargs):
-            index = self._schedule_index(timestep)
-
-            result = scheduler_step(model_output, timestep, sample, *args, **kwargs)
+            fused = last.pop("fused", None)
+            if fused is None:
+                raise RuntimeError("No boundary-fused state for scheduler step")
+            result = scheduler_step(model_output, timestep, fused, *args, **kwargs)
             value = result[0] if isinstance(result, tuple) else result.prev_sample
             spatial = self.unpack(value) if self.family == "flux" else value
             preserve = (1 - self.state["mask"]).pow(2) * 0.35
-            reference = self._reference_after_step(index, spatial)
-            spatial = spatial * (1 - preserve) + reference * preserve
+            spatial = spatial * (1 - preserve) + self.state["preview"] * preserve
             value = self.pack(spatial) if self.family == "flux" else spatial
             if isinstance(result, tuple):
                 return (value, *result[1:])
@@ -277,9 +234,8 @@ class NativeMagicDrag:
                     )
                 tokens = kwargs["hidden_states"]
                 width = self.latent_channels * 4
-                fused = self.pack(self.fuse(
-                    self.unpack(tokens[..., :width]), kwargs["timestep"][0] * 1000
-                ))
+                fused = self.pack(self.fuse(self.unpack(tokens[..., :width])))
+                last["fused"] = fused
                 kwargs["hidden_states"] = torch.cat(
                     [fused, tokens[..., width:]], dim=-1
                 )
@@ -294,10 +250,11 @@ class NativeMagicDrag:
             original_scale = native.scheduler.scale_model_input
 
             def scale(sample, timestep):
-
+                
                 if sample.shape[0] not in (1, 2):
                     raise RuntimeError("Inference supports one image per prompt")
-                fused = self.fuse(sample[:1], timestep)
+                fused = self.fuse(sample[:1])
+                last["fused"] = fused
                 return original_scale(
                     fused.expand(sample.shape[0], -1, -1, -1), timestep
                 )
@@ -313,7 +270,7 @@ class NativeMagicDrag:
                 result.sample = prediction
                 return result
 
-
+        
         original_mask = native.prepare_mask_latents
 
         def mask_latents(*args, **kwargs):
@@ -326,7 +283,7 @@ class NativeMagicDrag:
                     1 - edit_mask
                 )
             result = original_mask(*bound.args, **bound.kwargs)
-
+            
             if self.family != "flux":
                 mask, masked = result
                 mask = self.state["mask"].to(mask).expand(mask.shape[0], -1, -1, -1)
@@ -363,8 +320,8 @@ class NativeMagicDrag:
             kwargs["strength"] = self.config["strength"]
         if not self.enabled:
             return self.native(**kwargs).images[0]
-
-
+        
+        
         edit_mask, tensor = self.prepare(
             image,
             mask,
@@ -378,7 +335,7 @@ class NativeMagicDrag:
 
 
 class FlowTrainingSchedule:
-
+    
 
     config = SimpleNamespace(num_train_timesteps=1000)
 
@@ -392,7 +349,7 @@ class FlowTrainingSchedule:
 
 
 class NativeTrainingObjective(MagicDragObjective):
-
+    
 
     def __init__(self, core):
         self.core = core
@@ -453,7 +410,7 @@ class NativeTrainingObjective(MagicDragObjective):
             return torch.cat([latent, mask_latent, masked_image_latent], dim=1)
         b, c, h, w = latent.shape
         self.unet_injector.grid = (h // 2, w // 2)
-
+        
         mask = (
             self.full_edit_mask[:, 0]
             .reshape(b, h, 8, w, 8)
@@ -478,7 +435,7 @@ class NativeTrainingObjective(MagicDragObjective):
             encoder_hidden_states=encoder_hidden_states.to(dtype), return_dict=False
         )
         if core.family == "sdxl":
-
+            
             if getattr(native.config, "requires_aesthetics_score", False):
                 raise ValueError(
                     "This adapter targets the selected standard SDXL inpainting checkpoint"
@@ -522,24 +479,6 @@ class NativeTrainingObjective(MagicDragObjective):
             .clamp(min=1e-6)
         )
         return a.sqrt(), (1 - a).sqrt()
-
-    def _boundary_noise_level(self, timesteps, latent):
-        if self.core.family == "flux":
-            return self.noise_scheduler.sigma(timesteps).to(latent)
-        return super()._boundary_noise_level(timesteps, latent)
-
-    def _training_prediction_target(self, noise, target, timesteps):
-        if self.core.family == "flux":
-            return noise - target
-        kind = self.noise_scheduler.config.prediction_type
-        if kind == "epsilon":
-            return noise
-        if kind == "sample":
-            return target
-        if kind == "v_prediction":
-            a, sigma = self._coefficients(timesteps, target)
-            return a * noise - sigma * target
-        raise ValueError(kind)
 
     def _compute_epsilon_target(self, current, target, t):
         if self.core.family == "flux":

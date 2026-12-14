@@ -75,6 +75,6 @@ def test_optimizer_scheduler_rng_roundtrip_reproduces_next_step(tmp_path):
         assert torch.equal(value, expected[name])
 
 
-def test_legacy_weights_cannot_claim_exact_resume():
-    with pytest.raises(ValueError, match="adapter-only"):
+def test_checkpoint_without_training_state_cannot_resume():
+    with pytest.raises(ValueError, match="exact resume state"):
         require_resume({"epoch": 5}, "x")

@@ -28,8 +28,6 @@ class SD15MagicDrag(MagicDragObjective):
         taesd_path: str = "",
         local_files_only: bool = False,
     ):
-        if ablation != "full":
-            raise ValueError("Only the full manuscript configuration is supported by this constructor")
         from diffusers import (
             AutoPipelineForInpainting,
             AutoencoderTiny,
@@ -42,9 +40,9 @@ class SD15MagicDrag(MagicDragObjective):
         self.device = device
         self.dtype = dtype
         self.ablation = ConditioningSettings()
-        self.edit_mask_rho = 0.60
         self._lpips_error: Optional[str] = None
 
+        print("Loading base inpainting pipeline...")
         self.pipe = AutoPipelineForInpainting.from_pretrained(
             base_model_path,
             torch_dtype=dtype,
@@ -53,9 +51,7 @@ class SD15MagicDrag(MagicDragObjective):
         ).to(device)
 
         if use_lcm:
-            self.pipe.scheduler = LCMScheduler.from_config(
-                self.pipe.scheduler.config, prediction_type="epsilon"
-            )
+            self.pipe.scheduler = LCMScheduler.from_config(self.pipe.scheduler.config)
             if lcm_lora_path:
                 self.pipe.load_lora_weights(
                     lcm_lora_path,
@@ -71,7 +67,6 @@ class SD15MagicDrag(MagicDragObjective):
                 ).to(device)
 
         self.pipe.vae.requires_grad_(False)
-        self.pipe.vae.eval()
         self.pipe.unet.requires_grad_(False)
         self.pipe.unet.eval()
         if hasattr(self.pipe, "text_encoder") and self.pipe.text_encoder is not None:
@@ -109,14 +104,13 @@ class SD15MagicDrag(MagicDragObjective):
             weight_decay=self.ablation.weight_decay,
             eps=1e-8,
         )
-        self.noise_scheduler = DDPMScheduler.from_config(
-            self.pipe.scheduler.config, prediction_type="epsilon"
-        )
+        self.noise_scheduler = DDPMScheduler.from_config(self.pipe.scheduler.config)
         self.initialization_checkpoint: Optional[str] = None
         self.initialization_checkpoint_sha256: Optional[str] = None
         self.initialization_checkpoint_meta: Dict[str, Any] = {}
         self.initialization_checkpoint_diagnostics: Dict[str, Any] = {}
         self.training_reference: str = "unknown"
+        self.evaluation_composite_mask: bool = True
         self.prompt_embeds = self.pipe.encode_prompt(
             "",
             device=self.device,
@@ -124,11 +118,11 @@ class SD15MagicDrag(MagicDragObjective):
             do_classifier_free_guidance=False,
         )[0].to(device=device, dtype=dtype)
 
-
     def _generate_eval_images(
         self,
         batch: Dict[str, torch.Tensor],
         num_inference_steps: int,
+        composite_mask: bool = True,
     ) -> torch.Tensor:
         original = batch["original_image"].to(device=self.device, dtype=self.dtype)
         warped = batch["warped_image"].to(device=self.device, dtype=self.dtype)
@@ -260,7 +254,6 @@ class SD15MagicDrag(MagicDragObjective):
             device=self.device,
             dtype=self.dtype,
         )
-        initial_noise = latent.clone()
         latent = latent * getattr(self.pipe.scheduler, "init_noise_sigma", 1.0)
 
         masked_warped = (warped * 2.0 - 1.0) * (1.0 - edit_mask)
@@ -274,20 +267,18 @@ class SD15MagicDrag(MagicDragObjective):
         deform_guidance_scale = self._effective_deform_guidance_scale()
         boundary_hook_strength = self._effective_boundary_hook_strength()
 
-        for step_index, timestep in enumerate(timesteps):
-            conditioned_latent = latent
+        for timestep in timesteps:
             if boundary_fusion_strength > 0:
-                conditioned_latent = self.boundary_fusion(
+                latent = self.boundary_fusion(
                     latent,
                     boundary_image_latent,
                     boundary_mask,
                     gradient_weight,
                     fusion_strength=boundary_fusion_strength,
-                    noise_level=(1.0 - self.pipe.scheduler.alphas_cumprod.to(latent)[timestep.long()]).clamp(min=0).sqrt(),
                 )
 
             unet_input = self._prepare_unet_input(
-                conditioned_latent,
+                latent,
                 mask_latent,
                 masked_warped_latent,
                 timestep,
@@ -303,7 +294,9 @@ class SD15MagicDrag(MagicDragObjective):
                 boundary_weights=boundary_weights
                 if self.ablation.use_boundary_hook
                 else None,
-                deform_strength=self._effective_deform_hook_strength(),
+                deform_strength=deform_guidance_scale
+                if self.ablation.use_deform_hook
+                else 0.0,
                 boundary_strength=boundary_hook_strength,
             )
             try:
@@ -328,13 +321,7 @@ class SD15MagicDrag(MagicDragObjective):
 
             if preserve_strength > 0:
                 preserve_mask = (1.0 - mask_latent).pow(2.0) * preserve_strength
-
-                reference = warped_latent
-                if step_index + 1 < len(timesteps):
-                    next_t = timesteps[step_index + 1].long()
-                    alpha = self.pipe.scheduler.alphas_cumprod.to(latent)[next_t]
-                    reference = alpha.sqrt() * warped_latent + (1.0 - alpha).sqrt() * initial_noise
-                latent = latent * (1.0 - preserve_mask) + reference * preserve_mask
+                latent = latent * (1.0 - preserve_mask) + warped_latent * preserve_mask
 
         decoded = self.decode_latent_train(latent)
         pred = torch.clamp((decoded + 1.0) / 2.0, 0.0, 1.0)
@@ -343,4 +330,11 @@ class SD15MagicDrag(MagicDragObjective):
                 pred, size=warped.shape[-2:], mode="bilinear", align_corners=False
             )
         pred = torch.round(pred * 255.0) / 255.0
+        if composite_mask:
+            composite_weight = mask
+            if composite_weight.shape[-2:] != pred.shape[-2:]:
+                composite_weight = F.interpolate(
+                    composite_weight, size=pred.shape[-2:], mode="nearest"
+                )
+            pred = warped * (1.0 - composite_weight) + pred * composite_weight
         return pred

@@ -11,7 +11,7 @@ import time
 
 
 def process_alive(pid):
-
+    
     if os.name == "nt":
         import ctypes
         from ctypes import wintypes
@@ -24,16 +24,16 @@ def process_alive(pid):
             ctypes.POINTER(wintypes.DWORD),
         ]
         kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-        handle = kernel.OpenProcess(0x1000, False, pid)
+        handle = kernel.OpenProcess(0x1000, False, pid)  
         if not handle:
             if ctypes.get_last_error() == 87:
-                return False
+                return False  
             raise OSError(ctypes.get_last_error(), "Cannot inspect lock owner")
         try:
             code = wintypes.DWORD()
             if not kernel.GetExitCodeProcess(handle, ctypes.byref(code)):
                 raise OSError(ctypes.get_last_error(), "Cannot read process state")
-            return code.value == 259
+            return code.value == 259  
         finally:
             kernel.CloseHandle(handle)
     try:
@@ -109,7 +109,7 @@ def source_identity():
 
 
 def model_identity(path, require_pipeline=True):
-
+    
     root = Path(path)
     files = {}
     for p in sorted(root.rglob("*")):

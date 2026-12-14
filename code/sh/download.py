@@ -18,13 +18,14 @@ def model_paths(root):
         'base_models': {name: str(root / 'base_models' / ('sd15_inpainting' if name == 'sd15' else name)) for name in BACKBONES},
         'lcm_lora': str(root / 'auxiliary/lcm_lora_sd15'),
         'taesd': str(root / 'auxiliary/taesd'),
-        'legacy_checkpoints': {name: str(root / 'checkpoints' / f'magicdrag_{name}_best.pt') for name in BACKBONES},
+        'checkpoints': {name: str(root / 'checkpoints' / f'magicdrag_{name}_best.pt') for name in BACKBONES},
     }
 
 
 def write_paths(root):
     path = PROJECT / 'paths.local.json'
     current = read_json(path if path.exists() else PROJECT / 'paths.example.json')
+    current = {key: value for key, value in current.items() if key in ('base_models', 'lcm_lora', 'taesd', 'train_data', 'eval_data', 'md_model', 'alexnet', 'checkpoints')}
     current.update(model_paths(root))
     for key, relative in [('md_model', 'base_models/sd15_dift'), ('alexnet', 'metrics/alexnet-owt-7be5be79.pth')]:
         if not path.exists():
@@ -46,7 +47,7 @@ def validate(target, root):
     paths = model_paths(root)
     if target == 'weights':
         for name, entry in read_json(PROJECT / 'configs/weights_manifest.json').items():
-            p = Path(paths['legacy_checkpoints'][name])
+            p = Path(paths['checkpoints'][name])
             if not p.is_file() or checksum(p) != entry['sha256']:
                 raise RuntimeError(f'Checkpoint missing or SHA-256 mismatch: {p}')
         return

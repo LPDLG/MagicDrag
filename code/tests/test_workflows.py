@@ -21,7 +21,7 @@ class TinyInjector(nn.Linear):
 
 
 class TinyModel:
-
+    
 
     def __init__(self):
         self.deformation_encoder = nn.Linear(1, 1)
@@ -36,7 +36,7 @@ class TinyModel:
         loss = (x - batch["reference_image"].mean()).square().mean()
         return loss, dict(total=loss.item())
 
-    def _generate_eval_images(self, batch, steps):
+    def _generate_eval_images(self, batch, steps, composite_mask=True):
         return batch["warped_image"]
 
 

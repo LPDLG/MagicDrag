@@ -30,9 +30,7 @@ def configure(threads=2, workers=2, prefetch=2, cpu_budget=6):
         os.environ[name] = str(threads)
     import torch
     import cv2
-    from .precision import configure_fp32
 
-    configure_fp32()
     torch.set_num_threads(threads)
     try:
         torch.set_num_interop_threads(1)
@@ -66,11 +64,11 @@ def worker_init(worker_id=0):
 
 
 def bounded_map(function, items, workers=2, capacity=4):
-
+    
     if workers < 1 or capacity < 1:
         raise ValueError("Positive worker count and queue capacity required")
     iterator = iter(items)
-
+    
     previous = {
         k: os.environ.get(k)
         for k in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS")

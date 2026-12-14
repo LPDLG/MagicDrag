@@ -7,7 +7,6 @@ MODULE_NAMES = ("deformation_encoder", "boundary_fusion", "unet_injector")
 
 
 def structural_identity(identity):
-
     return {k: v for k, v in identity.items() if k not in ("model", "source")}
 
 
@@ -17,10 +16,6 @@ def load_modules(model, path, backbone, expected_sha256=None):
             "Checkpoint SHA256 differs from the configured trained weights"
         )
     state = torch.load(path, map_location="cpu", weights_only=True)
-    if hasattr(model.deformation_encoder, "output_scale") and state.get("method_revision") != "main-en-pdf-20261213":
-        raise ValueError(
-            "Legacy checkpoint is incompatible. "
-        )
     for name in MODULE_NAMES:
         if name not in state:
             raise ValueError(f"Checkpoint lacks {name}")
@@ -59,8 +54,7 @@ def module_state(model):
 
 def save_adapter(path, model, cfg, **metadata):
     value = module_state(model)
-    value.update(format_version=3, method_revision="main-en-pdf-20261213",
-                 backbone=cfg["backbone"], config=cfg, **metadata)
+    value.update(format_version=2, backbone=cfg["backbone"], config=cfg, **metadata)
     if hasattr(model, "identity"):
         value["identity"] = model.identity()
     else:
@@ -69,7 +63,7 @@ def save_adapter(path, model, cfg, **metadata):
 
 
 def inspect_checkpoint(path, expected_sha256=None):
-
+    
     from .components import DeformationConditionEncoder, BoundaryLatentFusion
     from .components.injection import FeatureInjectionAdapter
 
@@ -80,18 +74,9 @@ def inspect_checkpoint(path, expected_sha256=None):
     latent_channels = int(
         state["boundary_fusion"]["boundary_encoder.0.weight"].shape[1]
     )
-    encoder = DeformationConditionEncoder(latent_channels=latent_channels)
+    encoder = DeformationConditionEncoder()
     boundary = BoundaryLatentFusion(latent_channels=latent_channels)
-    compatible = state.get("method_revision") == "main-en-pdf-20261213"
-    if compatible:
-        encoder.load_state_dict(state["deformation_encoder"], strict=True)
-    else:
-
-        old = state["deformation_encoder"]
-        shared = {k: v for k, v in old.items() if k in encoder.state_dict()}
-        missing, unexpected = encoder.load_state_dict(shared, strict=False)
-        assert set(missing) == {"output_scale.weight", "output_scale.bias", "output_shift.weight", "output_shift.bias", "output_gain"}
-        assert not unexpected
+    encoder.load_state_dict(state["deformation_encoder"], strict=True)
     boundary.load_state_dict(state["boundary_fusion"], strict=True)
     injection = state["unet_injector"]
     indices = sorted(
@@ -113,7 +98,6 @@ def inspect_checkpoint(path, expected_sha256=None):
         assert latent_channels == state["identity"]["latent_channels"]
     return {
         "path": str(path),
-        "compatible_with_manuscript": compatible,
         "sha256": digest,
         "latent_channels": latent_channels,
         "injection_channels": channels,

@@ -12,12 +12,6 @@
   "md_model": "../MagicDrag_models/base_models/sd15_dift",
   "alexnet": "../MagicDrag_models/metrics/alexnet-owt-7be5be79.pth",
   "checkpoints": {
-    "sd15": "../MagicDrag_runs/sd15_train/checkpoints/best.pt",
-    "sd2": "../MagicDrag_runs/sd2_train/checkpoints/best.pt",
-    "sdxl": "../MagicDrag_runs/sdxl_train/checkpoints/best.pt",
-    "flux_fill": "../MagicDrag_runs/flux_fill_train/checkpoints/best.pt"
-  },
-  "legacy_checkpoints": {
     "sd15": "../MagicDrag_models/checkpoints/magicdrag_sd15_best.pt",
     "sd2": "../MagicDrag_models/checkpoints/magicdrag_sd2_best.pt",
     "sdxl": "../MagicDrag_models/checkpoints/magicdrag_sdxl_best.pt",

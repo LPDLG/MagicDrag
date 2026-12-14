@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import torch
 from torch import nn
@@ -48,7 +48,7 @@ class ResidualBlock(nn.Module):
 
 
 class DeformationConditionEncoder(nn.Module):
-
+    
 
     def __init__(
         self,
@@ -57,13 +57,12 @@ class DeformationConditionEncoder(nn.Module):
         channel_multipliers: Sequence[int] = (1, 2, 4, 4),
         num_res_blocks: int = 2,
         context_dim: int = 64,
-        latent_channels: int = 4,
     ):
         super().__init__()
         self.in_channels = in_channels
         self.base_channels = base_channels
         self.context_dim = context_dim
-        self.input_channels = in_channels + 1
+        self.input_channels = in_channels + 1  
 
         self.input_proj = nn.Sequential(
             nn.Conv2d(self.input_channels, base_channels, kernel_size=3, padding=1),
@@ -98,13 +97,21 @@ class DeformationConditionEncoder(nn.Module):
                 self.downsamplers.append(nn.Identity())
             current_channels = out_channels
 
+        self.scale_layers = nn.ModuleList(
+            [nn.Conv2d(ch, ch, kernel_size=1) for ch in self.output_channels]
+        )
+        self.shift_layers = nn.ModuleList(
+            [nn.Conv2d(ch, ch, kernel_size=1) for ch in self.output_channels]
+        )
         self.context_layers = nn.ModuleList(
             [nn.Conv2d(ch, context_dim, kernel_size=1) for ch in self.output_channels]
         )
-
-        self.output_scale = nn.Conv2d(context_dim, latent_channels, kernel_size=1)
-        self.output_shift = nn.Conv2d(context_dim, latent_channels, kernel_size=1)
-        self.output_gain = nn.Parameter(torch.tensor(0.0))
+        self.output_gains = nn.ParameterList(
+            [
+                nn.Parameter(torch.tensor(0.35, dtype=torch.float32))
+                for _ in self.output_channels
+            ]
+        )
         self.context_gains = nn.ParameterList(
             [
                 nn.Parameter(torch.tensor(0.50, dtype=torch.float32))
@@ -113,7 +120,9 @@ class DeformationConditionEncoder(nn.Module):
         )
 
         for layer in (
-            [self.output_scale, self.output_shift] + list(self.context_layers)
+            list(self.scale_layers)
+            + list(self.shift_layers)
+            + list(self.context_layers)
         ):
             nn.init.normal_(layer.weight, mean=0.0, std=1e-3)
             nn.init.zeros_(layer.bias)
@@ -122,7 +131,7 @@ class DeformationConditionEncoder(nn.Module):
         self,
         deformation_field: torch.Tensor,
         target_sizes: Optional[List[Tuple[int, int]]] = None,
-    ) -> Dict[str, Any]:
+    ) -> Dict[str, List[torch.Tensor]]:
         deformation_field = torch.nan_to_num(
             deformation_field, nan=0.0, posinf=0.0, neginf=0.0
         )
@@ -134,8 +143,11 @@ class DeformationConditionEncoder(nn.Module):
         normalized = deformation_field / max_disp
         magnitude = torch.norm(deformation_field, dim=1, keepdim=True)
         x = torch.cat([normalized, magnitude], dim=1)
+        x = torch.clamp(x, -8.0, 8.0)
         x = self.input_proj(x)
 
+        scales: List[torch.Tensor] = []
+        shifts: List[torch.Tensor] = []
         features: List[torch.Tensor] = []
         context_features: List[torch.Tensor] = []
 
@@ -145,24 +157,31 @@ class DeformationConditionEncoder(nn.Module):
             for block in blocks:
                 x = block(x)
 
+            scale = torch.tanh(self.scale_layers[i](x)) * self.output_gains[i]
+            shift = torch.tanh(self.shift_layers[i](x)) * self.output_gains[i]
             context = torch.tanh(self.context_layers[i](x)) * self.context_gains[i]
 
             if target_sizes is not None and i < len(target_sizes):
                 target_size = target_sizes[i]
+                scale = F.interpolate(
+                    scale, size=target_size, mode="bilinear", align_corners=False
+                )
+                shift = F.interpolate(
+                    shift, size=target_size, mode="bilinear", align_corners=False
+                )
                 context = F.interpolate(
                     context, size=target_size, mode="bilinear", align_corners=False
                 )
 
+            scales.append(scale)
+            shifts.append(shift)
             features.append(x)
             context_features.append(context)
             x = downsampler(x)
 
-        scales = [torch.tanh(self.output_scale(context_features[0]))]
-        shifts = [torch.tanh(self.output_shift(context_features[0]))]
         return {
             "scales": scales,
             "shifts": shifts,
-            "output_gain": torch.sigmoid(self.output_gain),
             "features": features,
             "context_features": context_features,
             "max_displacement": max_disp,
@@ -198,5 +217,7 @@ def compute_dense_deformation_field(
         deformation[..., 1] += weight * displacements[i, 1]
         weight_sum += weight
 
-    deformation /= np.maximum(weight_sum[..., None], 1e-6)
+    valid = weight_sum > 1e-6
+    deformation[valid, 0] /= weight_sum[valid]
+    deformation[valid, 1] /= weight_sum[valid]
     return deformation
