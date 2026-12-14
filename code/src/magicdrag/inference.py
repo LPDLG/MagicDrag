@@ -114,7 +114,7 @@ def infer(cfg, output, device, resources, checkpoint=None, limit=None):
         checkpoint.resolve() == Path(cfg["checkpoint"]).resolve()
         and checkpoint_hash != cfg["checkpoint_sha256"]
     ):
-        raise ValueError("Bundled checkpoint differs from the trained-weight manifest")
+        raise ValueError("Checkpoint SHA-256 differs from the configured value")
     entries = discover(cfg["paths"]["eval_data"], require_target=False)
     if limit is not None:
         if limit < 1:

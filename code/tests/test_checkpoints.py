@@ -9,10 +9,10 @@ from magicdrag.models.checkpoints import inspect_checkpoint, load_modules
 @pytest.mark.parametrize(
     "name,channels", [("sd15", 4), ("sd2", 4), ("sdxl", 4), ("flux_fill", 16)]
 )
-def test_bundled_trained_weights_load_strictly(project, name, channels):
+def test_configured_trained_weights_load_strictly(project, name, channels):
     cfg = load_config(name, project)
     if not __import__("pathlib").Path(cfg["checkpoint"]).exists():
-        pytest.skip("Trained weights distributed separately")
+        pytest.skip("Checkpoint is not available locally")
     report = inspect_checkpoint(cfg["checkpoint"], cfg["checkpoint_sha256"])
     assert report["latent_channels"] == channels
     assert report["adapter_parameters"] > 0

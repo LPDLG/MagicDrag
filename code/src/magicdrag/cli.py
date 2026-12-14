@@ -48,7 +48,7 @@ def parser():
             s.add_argument(
                 "--limit",
                 type=int,
-                help="Explicit limited diagnostic dataset; recorded in manifest",
+                help="Maximum number of samples",
             )
             s.add_argument("--dtype", choices=("float16", "float32", "bfloat16"))
         if name in ("train", "run"):
@@ -56,7 +56,7 @@ def parser():
             s.add_argument(
                 "--init-checkpoint",
                 type=Path,
-                help="Warm start a NEW run; not equivalent to resume",
+                help="Initialize training from a checkpoint",
             )
             s.add_argument("--epochs", type=int)
             s.add_argument("--batch-size", type=int)
@@ -176,9 +176,7 @@ def main(argv=None):
 
         if args.device.startswith("cuda"):
             if not torch.cuda.is_available():
-                raise RuntimeError(
-                    "CUDA unavailable; use doctor for CPU-only validation"
-                )
+                raise RuntimeError("CUDA is unavailable")
             torch.cuda.set_device(torch.device(args.device))
             torch.cuda.set_per_process_memory_fraction(
                 args.gpu_memory_fraction, args.device

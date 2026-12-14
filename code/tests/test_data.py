@@ -45,7 +45,7 @@ def test_augmentation_is_epoch_index_deterministic_and_rng_isolated(painting):
         assert torch.equal(a["handle_points"], b["handle_points"][0])
 
 
-def test_historical_odd_point_policy_recorded(painting):
+def test_odd_point_policy_recorded(painting):
     path = painting / "case_0/meta_data_i4p.pkl"
     value = pickle.loads(path.read_bytes())
     value["points"].append([10, 10])

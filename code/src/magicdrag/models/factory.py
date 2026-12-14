@@ -18,7 +18,7 @@ def native_config(cfg):
 
 def create_model(cfg, device, training=False, checkpoint=None, expected_sha256=None):
     if str(device).startswith("cuda") and not torch.cuda.is_available():
-        raise RuntimeError("CUDA is unavailable. No GPU run has been started.")
+        raise RuntimeError("CUDA is unavailable")
     if cfg["backbone"] == "sd15":
         from .sd15 import SD15MagicDrag
 

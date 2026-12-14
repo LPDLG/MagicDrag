@@ -69,7 +69,7 @@ def inspect_checkpoint(path, expected_sha256=None):
 
     digest = sha256(path)
     if expected_sha256 and digest != expected_sha256:
-        raise ValueError("Bundled checkpoint hash mismatch")
+        raise ValueError("Checkpoint SHA-256 mismatch")
     state = torch.load(path, map_location="cpu", weights_only=True)
     latent_channels = int(
         state["boundary_fusion"]["boundary_encoder.0.weight"].shape[1]
