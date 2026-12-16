@@ -57,11 +57,13 @@ class DeformationConditionEncoder(nn.Module):
         channel_multipliers: Sequence[int] = (1, 2, 4, 4),
         num_res_blocks: int = 2,
         context_dim: int = 64,
+        latent_channels: int = 4,
     ):
         super().__init__()
         self.in_channels = in_channels
         self.base_channels = base_channels
         self.context_dim = context_dim
+        self.latent_channels = latent_channels
         self.input_channels = in_channels + 1  
 
         self.input_proj = nn.Sequential(
@@ -98,10 +100,12 @@ class DeformationConditionEncoder(nn.Module):
             current_channels = out_channels
 
         self.scale_layers = nn.ModuleList(
-            [nn.Conv2d(ch, ch, kernel_size=1) for ch in self.output_channels]
+            [nn.Conv2d(ch, latent_channels if i == 0 else ch, kernel_size=1)
+             for i, ch in enumerate(self.output_channels)]
         )
         self.shift_layers = nn.ModuleList(
-            [nn.Conv2d(ch, ch, kernel_size=1) for ch in self.output_channels]
+            [nn.Conv2d(ch, latent_channels if i == 0 else ch, kernel_size=1)
+             for i, ch in enumerate(self.output_channels)]
         )
         self.context_layers = nn.ModuleList(
             [nn.Conv2d(ch, context_dim, kernel_size=1) for ch in self.output_channels]
@@ -157,8 +161,11 @@ class DeformationConditionEncoder(nn.Module):
             for block in blocks:
                 x = block(x)
 
-            scale = torch.tanh(self.scale_layers[i](x)) * self.output_gains[i]
-            shift = torch.tanh(self.shift_layers[i](x)) * self.output_gains[i]
+            scale = torch.tanh(self.scale_layers[i](x))
+            shift = torch.tanh(self.shift_layers[i](x))
+            if i > 0:
+                scale = scale * self.output_gains[i]
+                shift = shift * self.output_gains[i]
             context = torch.tanh(self.context_layers[i](x)) * self.context_gains[i]
 
             if target_sizes is not None and i < len(target_sizes):

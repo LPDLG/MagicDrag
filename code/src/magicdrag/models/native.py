@@ -31,7 +31,9 @@ class NativeMagicDrag:
         self.dtype = (
             torch.float32 if training else next(self.network.parameters()).dtype
         )
-        self.deformation_encoder = enhanced.DeformationConditionEncoder().to(
+        self.deformation_encoder = enhanced.DeformationConditionEncoder(
+            latent_channels=self.latent_channels
+        ).to(
             device=device, dtype=self.dtype
         )
         self.boundary_fusion = enhanced.BoundaryLatentFusion(

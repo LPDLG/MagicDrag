@@ -204,42 +204,22 @@ class MagicDragObjective:
     ) -> torch.Tensor:
         if scale <= 0:
             return noise_pred
-        best_index = 0
-        best_score = None
-        for i, feature in enumerate(deform_condition["scales"]):
-            fh, fw = feature.shape[-2:]
-            th, tw = noise_pred.shape[-2:]
-            score = abs(np.log((th + 1e-6) / (fh + 1e-6))) + abs(
-                np.log((tw + 1e-6) / (fw + 1e-6))
-            )
-            if best_score is None or score < best_score:
-                best_score = score
-                best_index = i
-
-        scale_map = deform_condition["scales"][best_index]
-        shift_map = deform_condition["shifts"][best_index]
+        scale_map = deform_condition["scales"][0]
+        shift_map = deform_condition["shifts"][0]
+        if scale_map.shape[1] != noise_pred.shape[1]:
+            raise ValueError("Deformation output channels do not match the noise prediction")
         scale_map = F.interpolate(
             scale_map, size=noise_pred.shape[-2:], mode="bilinear", align_corners=False
         )
         shift_map = F.interpolate(
             shift_map, size=noise_pred.shape[-2:], mode="bilinear", align_corners=False
         )
-
-        if scale_map.shape[1] < noise_pred.shape[1]:
-            pad = noise_pred.shape[1] - scale_map.shape[1]
-            scale_map = F.pad(scale_map, (0, 0, 0, 0, 0, pad))
-            shift_map = F.pad(shift_map, (0, 0, 0, 0, 0, pad))
-        elif scale_map.shape[1] > noise_pred.shape[1]:
-            scale_map = scale_map[:, : noise_pred.shape[1]]
-            shift_map = shift_map[:, : noise_pred.shape[1]]
-
-        scale_map = torch.tanh(scale_map)
-        shift_map = torch.tanh(shift_map)
-        gate = torch.sigmoid(torch.mean(torch.abs(scale_map), dim=(2, 3), keepdim=True))
-        return (
-            noise_pred * (1.0 + 0.50 * float(scale) * gate * scale_map)
-            + 0.50 * float(scale) * shift_map
+        gate = torch.sigmoid(
+            self.deformation_encoder.output_gains[0].to(
+                dtype=noise_pred.dtype, device=noise_pred.device
+            )
         )
+        return noise_pred * (1.0 + float(scale) * gate * scale_map) + float(scale) * gate * shift_map
 
     def _predict_x0(
         self,
@@ -397,7 +377,7 @@ class MagicDragObjective:
 
         
         
-        target_latent = reference_latent
+        target_latent = reference_latent * mask_latent + warped_latent * (1.0 - mask_latent)
 
         timesteps = torch.randint(
             0,
@@ -499,13 +479,6 @@ class MagicDragObjective:
                 boundary_mask,
                 gradient_weight,
                 fusion_strength=boundary_fusion_strength,
-            )
-
-        preserve_strength = self._effective_preserve_strength()
-        if preserve_strength > 0:
-            preserve_mask = (1.0 - mask_latent).pow(2.0) * preserve_strength
-            current_latent = (
-                current_latent * (1.0 - preserve_mask) + warped_latent * preserve_mask
             )
 
         masked_warped = (warped * 2.0 - 1.0) * (1.0 - edit_mask)
