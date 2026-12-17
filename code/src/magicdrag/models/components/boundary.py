@@ -7,6 +7,19 @@ import torch.nn.functional as F
 from .deformation import _group_count
 
 
+def boundary_noise_level(scheduler, timesteps, reference: torch.Tensor) -> torch.Tensor:
+    if not torch.is_tensor(timesteps):
+        timesteps = torch.tensor(timesteps, device=reference.device)
+    if hasattr(scheduler, "alphas_cumprod"):
+        alpha = scheduler.alphas_cumprod.to(
+            device=reference.device, dtype=reference.dtype
+        )[timesteps.long().reshape(-1)]
+        return (1.0 - alpha).clamp(0.0, 1.0).sqrt().reshape(-1, 1, 1, 1)
+    if hasattr(scheduler, "sigma"):
+        return scheduler.sigma(timesteps).to(reference).reshape(-1, 1, 1, 1)
+    raise ValueError("The scheduler does not provide a boundary noise level")
+
+
 class BoundaryLatentFusion(nn.Module):
     def __init__(
         self,
@@ -143,7 +156,10 @@ class BoundaryLatentFusion(nn.Module):
         boundary_mask: torch.Tensor,
         gradient_weight: torch.Tensor,
         fusion_strength: float = 0.5,
+        noise_level: torch.Tensor = None,
     ) -> torch.Tensor:
+        if noise_level is None:
+            raise ValueError("Boundary fusion requires the current noise level")
         target_dtype = noisy_latent.dtype
         image_latent = image_latent.to(dtype=target_dtype, device=noisy_latent.device)
         boundary_mask = boundary_mask.to(dtype=target_dtype, device=noisy_latent.device)
@@ -160,7 +176,10 @@ class BoundaryLatentFusion(nn.Module):
         )
         fusion_delta = self.fusion_net(fusion_input)
 
-        effective_weight = gradient_weight * attention * float(fusion_strength)
-        gain = torch.clamp(self.residual_gain.to(dtype=target_dtype), 0.0, 2.0)
-        fused_latent = noisy_latent + gain * effective_weight * fusion_delta
+        noise_level = torch.as_tensor(
+            noise_level, device=noisy_latent.device, dtype=target_dtype
+        ).reshape(-1, 1, 1, 1)
+        effective_weight = noise_level * float(fusion_strength) * gradient_weight
+        gain = torch.sigmoid(self.residual_gain.to(dtype=target_dtype))
+        fused_latent = noisy_latent + gain * effective_weight * attention * torch.tanh(fusion_delta)
         return fused_latent

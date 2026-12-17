@@ -5,6 +5,7 @@ import torch.nn.functional as F
 from contextlib import contextmanager
 from types import SimpleNamespace
 from . import components as enhanced
+from .components.boundary import boundary_noise_level
 from .flux import FluxFeatureInjector
 from .settings import ConditioningSettings
 from ..training.objective import MagicDragObjective
@@ -186,10 +187,11 @@ class NativeMagicDrag:
         
         return edit_mask, tensor
 
-    def fuse(self, z):
+    def fuse(self, z, noise_level):
         s = self.state
         return self.boundary_fusion(
-            z, s["preview"], s["boundary"], s["weight"], fusion_strength=0.8
+            z, s["preview"], s["boundary"], s["weight"],
+            fusion_strength=0.8, noise_level=noise_level,
         )
 
     def correct(self, pred):
@@ -236,7 +238,9 @@ class NativeMagicDrag:
                     )
                 tokens = kwargs["hidden_states"]
                 width = self.latent_channels * 4
-                fused = self.pack(self.fuse(self.unpack(tokens[..., :width])))
+                fused = self.pack(self.fuse(
+                    self.unpack(tokens[..., :width]), kwargs["timestep"]
+                ))
                 last["fused"] = fused
                 kwargs["hidden_states"] = torch.cat(
                     [fused, tokens[..., width:]], dim=-1
@@ -255,7 +259,8 @@ class NativeMagicDrag:
                 
                 if sample.shape[0] not in (1, 2):
                     raise RuntimeError("Inference supports one image per prompt")
-                fused = self.fuse(sample[:1])
+                noise_level = boundary_noise_level(native.scheduler, timestep, sample[:1])
+                fused = self.fuse(sample[:1], noise_level)
                 last["fused"] = fused
                 return original_scale(
                     fused.expand(sample.shape[0], -1, -1, -1), timestep

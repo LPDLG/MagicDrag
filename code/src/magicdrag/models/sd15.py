@@ -13,6 +13,7 @@ from .components import (
     UNetFeatureInjector,
     refine_mask_with_drag_prior,
 )
+from .components.boundary import boundary_noise_level
 
 
 class SD15MagicDrag(MagicDragObjective):
@@ -275,6 +276,9 @@ class SD15MagicDrag(MagicDragObjective):
                     boundary_mask,
                     gradient_weight,
                     fusion_strength=boundary_fusion_strength,
+                    noise_level=boundary_noise_level(
+                        self.pipe.scheduler, timestep, latent
+                    ),
                 )
 
             unet_input = self._prepare_unet_input(

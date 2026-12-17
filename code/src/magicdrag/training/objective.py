@@ -14,6 +14,7 @@ from ..models.components import (
     compute_drag_soft_region_prior,
     refine_mask_with_drag_prior,
 )
+from ..models.components.boundary import boundary_noise_level
 
 
 class MagicDragObjective:
@@ -479,6 +480,9 @@ class MagicDragObjective:
                 boundary_mask,
                 gradient_weight,
                 fusion_strength=boundary_fusion_strength,
+                noise_level=boundary_noise_level(
+                    self.noise_scheduler, timesteps, current_latent
+                ),
             )
 
         masked_warped = (warped * 2.0 - 1.0) * (1.0 - edit_mask)
